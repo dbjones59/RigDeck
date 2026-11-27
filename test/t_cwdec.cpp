@@ -78,6 +78,42 @@ static std::string run(const std::string& text, int wpm, float txF, float rxF, f
     return out;
 }
 
+// Like run(), but the signal+noise first goes through a radio-style AGC: fast attack,
+// ~400 ms release toward high gain, so the noise pumps up in the gaps between elements.
+// Optional slow fading on the signal. This is what real HF CW through a rig sounds like.
+static std::string runAgc(const std::string& text, int wpm, float txF, float rxF, float noiseRms, float amp,
+                          bool fade, int* wpmOut = nullptr) {
+    std::vector<float> sig = synth(text, wpm, txF, amp);
+    sig.insert(sig.begin(), 48000 / 2, 0.0f);
+    sig.insert(sig.end(), 48000, 0.0f);
+    Decimator4 dec;
+    CwDecRx rx;
+    rx.setFreq(rxF);
+    std::mt19937 rng(11);
+    std::normal_distribution<float> nd(0, noiseRms);
+    std::string out;
+    int16_t pcm[960];
+    float lo[300];
+    float gain = 1.0f, lvl = 0;
+    const float atk = expf(-1.0f / (0.005f * 48000));     // 5 ms attack
+    const float rel = expf(-1.0f / (0.400f * 48000));     // 400 ms release
+    for (size_t p = 0; p + 960 <= sig.size(); p += 960) {
+        for (int i = 0; i < 960; i++) {
+            float t = (p + i) / 48000.0f;
+            float s = sig[p + i];
+            if (fade) s *= 0.65f + 0.35f * sinf(2 * 3.14159265f * 0.3f * t);
+            float x = s + nd(rng);
+            lvl = fmaxf(fabsf(x), lvl * 0.999f);
+            if (lvl * gain > 0.4f) gain *= atk; else gain = fminf(30.0f, gain / rel);
+            float v = x * gain * 32767;
+            pcm[i] = (int16_t)(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
+        }
+        rx.process(lo, dec.process(pcm, 960, lo), out);
+    }
+    if (wpmOut) *wpmOut = rx.wpm();
+    return out;
+}
+
 int main() {
     const std::string msg = "CQ CQ DE W9XYZ W9XYZ K";
     for (int wpm : {13, 20, 30, 40}) {
@@ -104,6 +140,24 @@ int main() {
     std::string o = run("CQ DE W9XYZ", 20, 1500, 700, 0.0f, 0.3f);   // a strong signal 800 Hz away is not copied
     printf("off-pitch signal    : [%s]\n", o.c_str());
     CHECK(o.find("W9XYZ") == std::string::npos, "copied a signal 800 Hz away: [%s]", o.c_str());
+    // Slow CW through a radio AGC (noise pumps up in the gaps), with and without fading.
+    for (int wpm : {8, 10, 13, 15, 18, 25, 35}) {
+        int est = 0;
+        std::string a = runAgc(msg, wpm, 700, 700, 0.03f, 0.25f, false, &est);
+        printf("%2d wpm AGC        : [%s] (est %d wpm)\n", wpm, a.c_str(), est);
+        CHECK(a.find("CQ") != std::string::npos && a.find("W9XYZ") != std::string::npos,
+              "AGC %d wpm: got [%s]", wpm, a.c_str());
+    }
+    for (int wpm : {10, 15, 20}) {
+        std::string a = runAgc(msg, wpm, 700, 700, 0.03f, 0.25f, true);
+        printf("%2d wpm AGC+fade   : [%s]\n", wpm, a.c_str());
+        CHECK(a.find("W9XYZ") != std::string::npos, "AGC+fade %d wpm: got [%s]", wpm, a.c_str());
+    }
+    for (int wpm : {12, 18}) {   // weaker signal through the AGC
+        std::string a = runAgc(msg, wpm, 700, 700, 0.05f, 0.12f, false);
+        printf("%2d wpm AGC weak   : [%s]\n", wpm, a.c_str());
+        CHECK(a.find("W9XYZ") != std::string::npos, "AGC weak %d wpm: got [%s]", wpm, a.c_str());
+    }
     printf(fails ? "t_cwdec: %d FAILED\n" : "t_cwdec: all passed\n", fails);
     return fails ? 1 : 0;
 }

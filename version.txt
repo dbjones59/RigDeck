@@ -1,1 +1,1 @@
-1.1.16-cwdec-beta
+1.1.17-cwdec-beta

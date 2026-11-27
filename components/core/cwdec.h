@@ -34,6 +34,15 @@ private:
     bool elemPending_ = false;                   // an element has ended but may still be bridged
     bool charOut_ = false, spaceOut_ = false;    // this gap has already produced its character / space
     std::vector<int> elemMs_;                    // key-down durations of the character being received
+    std::vector<float> elemPk_;                  // peak envelope of each of those elements
+    float curElemPk_ = 0;                        // peak envelope of the element in progress
     std::vector<int> gapMs_;                     // gaps between those elements (one dot each)
     float dotMs_ = 60;                           // estimated dot length, ms (20 wpm to start)
+    int elemHist_[16] = {};                      // recent element lengths, for speed rescue
+    int elemHistN_ = 0, elemHistI_ = 0;
+    int lastKeyTick_ = -100000;                  // last tick the tone was keyed (squelch memory)
+    bool seenTone_ = false;                      // a solid tone has been copied (squelch memory)
+    bool strong_ = false;                        // squelch open this tick
+    float lastElemPk_ = 0;                       // peak envelope of the last committed element
+    int keyRun_ = 0;                             // consecutive keyed ticks
 };
