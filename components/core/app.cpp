@@ -2450,7 +2450,10 @@ void App::uiState(UiState& u) {
     u.logSd = logOnSd_; u.sdIn = logOnSd_; u.station = station_; u.sdInfo = sdInfo;
     u.intTotal = intTotal_; u.intUsed = intUsed_; u.sdTotal = sdTotal_; u.sdUsed = sdUsed_; u.left = left_;
     u.bright = cfg.bright; u.contrast = cfg.contrast;
-    u.cwDecText = cwDecText_.size() > 240 ? cwDecText_.substr(cwDecText_.size() - 240) : cwDecText_;
+    // The touch screens show a rolling window of the last 50 characters: the line scrolls
+    // as new copy arrives instead of filling up and clipping. (The web page keeps the
+    // full scrolling transcript.)
+    u.cwDecText = cwDecText_.size() > 50 ? cwDecText_.substr(cwDecText_.size() - 50) : cwDecText_;
     u.cwDecWpm = cwDec_.wpm(); u.cwDecFreq = (int)lroundf(cwDec_.freq()); u.cwDecKey = cwDec_.keyDown();
 }
 
